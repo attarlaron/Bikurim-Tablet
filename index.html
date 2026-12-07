@@ -76,7 +76,7 @@ h2{font-size:21px;margin:6px 0 14px}
   <section id="empView" class="hidden">
     <h2 id="empTitle">מה עושים היום?</h2>
     <div class="apps">
-      <a class="app" id="goBikur" href="#"><b>ביקור בנכס</b><span id="cntBikur">ביקורים במבני תעשייה ומשרדים</span></a>
+      <a class="app" id="goBikur" href="#"><b>ביקור בנכס</b><span id="cntBikur">ביקורים</span></a>
       <a class="app" id="goRent" href="#"><b>דמי שכירות וניקוד דירות</b><span id="cntRent">סקר דירות לפי פרויקט</span></a>
     </div>
     <div class="box">
@@ -186,7 +186,7 @@ function show() {
   $('#empTitle').textContent = MODE === 'tablet' ? `שלום ${curName}, מה עושים היום?` : 'מה עושים היום?';
   $('#bkTitle').textContent = MODE === 'tablet' ? `גיבוי של ${curName}` : 'גיבוי';
   const c = counts(pfx);
-  $('#cntBikur').textContent = c.visits ? `${c.visits} ביקורים שמורים` : 'ביקורים במבני תעשייה ומשרדים';
+  $('#cntBikur').textContent = c.visits ? `${c.visits} ביקורים שמורים` : 'ביקורים';
   $('#cntRent').textContent = c.units ? `${c.projs} פרויקטים · ${c.units} דירות` : 'סקר דירות לפי פרויקט';
 }
 $('#names').addEventListener('click', e => { const b = e.target.closest('[data-name]'); if (!b) return; curName = b.dataset.name; history.replaceState(null, '', './?u=' + encodeURIComponent(curName)); show(); });
