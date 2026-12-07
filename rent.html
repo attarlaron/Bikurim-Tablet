@@ -54,6 +54,11 @@ body:has(#listView.hidden) #homeBtn{display:none}
 .fld>span{display:flex;align-items:center;gap:8px}
 .icam{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:1px 9px;font-size:14px;line-height:1.6;opacity:.8;margin-inline-start:auto}
 .icam b{color:var(--accent)}
+.bldcard{display:flex;width:100%;gap:12px;align-items:center;text-align:start;background:var(--surface);border:1.5px solid var(--line);border-inline-start:6px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.bldcard .t{font-weight:800;font-size:18px;flex:1}
+.bldcard .o{color:var(--muted);font-size:14px}
+.bgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+@media (max-width:620px){.bgrid{grid-template-columns:1fr}}
 .tbtn.solid{background:var(--accent-text);color:var(--accent);border-color:var(--accent-text)}
 
 main{max-width:980px;margin:0 auto;padding:18px 16px 140px}
@@ -207,6 +212,7 @@ main{max-width:980px;margin:0 auto;padding:18px 16px 140px}
   <section id="listView">
     <div class="brand"><img id="brandLogo" alt="עטר לרון שמאות מקרקעין"></div>
     <div class="pbar"><span>פרויקט:</span><select id="projSel" aria-label="בחירת פרויקט"></select><button class="btn" data-act="newproj">+ פרויקט חדש</button></div>
+    <button class="bldcard" data-act="openbld" id="bldCard"></button>
     <div class="bar" id="listBar">
       <input class="search" id="search" placeholder="חיפוש לפי תת חלקה, דירה, בעלים או נוכח" aria-label="חיפוש">
       <span class="count" id="count"></span>
@@ -235,6 +241,7 @@ main{max-width:980px;margin:0 auto;padding:18px 16px 140px}
   </section>
 
   <section id="formView" class="hidden"></section>
+  <section id="bldView" class="hidden"></section>
 </main>
 
 <input type="file" id="importInput" accept=".xlsx,.csv" class="hidden">
@@ -659,7 +666,7 @@ function fillProjSel() {
   sel.innerHTML = state.projects.map(p => { const n = state.units.filter(u => !u.deleted && u.pid === p.id).length; return `<option value="${p.id}"${p.id === state.cur ? ' selected' : ''}>${esc(p.name || 'פרויקט ללא שם')} (${n} דירות)</option>`; }).join('');
 }
 function renderList() {
-  fillProjSel();
+  fillProjSel(); $('#bldView').classList.add('hidden'); renderBldCard();
   $('#listView').classList.remove('hidden'); $('#formView').classList.add('hidden');
   $('#topActs').classList.remove('hidden');
   const q = $('#search').value.trim(), L = live();
@@ -705,6 +712,104 @@ const ITEMCAM = new Set(); SCHEMA.forEach(s => { if (!['s-pre', 's-visit'].inclu
 const itemName = fd => fd.photo || fd.label.replace(/[?]/g, '').replace(/^האם /, '').trim();
 function camIcon(fd) { const n = draft.media.filter(m => m.itemKey === fd.k).length; return `<button type="button" class="icam" data-icam="${fd.k}" aria-label="צילום תמונה של ${esc(itemName(fd))}">📷${n ? ` <b>${n}</b>` : ''}</button>`; }
 let camItem = null, noFocus = false;
+// ---------- building description (one per project) ----------
+const EMP_DEFAULT = ['נעם', 'גיא', 'איתמר', 'גולן', 'עמית'];
+function empList() { let ex = []; try { ex = JSON.parse(localStorage.getItem('bikurim-employees') || '[]'); } catch (e) { } return EMP_DEFAULT.concat((Array.isArray(ex) ? ex : []).filter(n => !EMP_DEFAULT.includes(n))); }
+const myName = () => { const m = /^u\/(.+)\/$/.exec(PFX); return m ? m[1] : ''; };
+const BLD_FIELDS = [
+  { k: 'date', label: 'תאריך הביקור', type: 'date' }, { k: 'visitor', label: 'שם המבקר', type: 'visitor' },
+  { k: 'desc', label: 'תיאור הבניין', type: 'area' }, { k: 'env', label: 'תיאור הסביבה', type: 'area' },
+  { k: 'north', label: 'גבול צפוני', type: 'text', dir: 'צפון' }, { k: 'south', label: 'גבול דרומי', type: 'text', dir: 'דרום' },
+  { k: 'east', label: 'גבול מזרחי', type: 'text', dir: 'מזרח' }, { k: 'west', label: 'גבול מערבי', type: 'text', dir: 'מערב' },
+  { k: 'notes', label: 'הערות', type: 'area' },
+];
+function bldOf(p) { p = p || curProj(); if (!p.bld) p.bld = { f: {}, media: [] }; p.bld.f = p.bld.f || {}; p.bld.media = p.bld.media || []; return p.bld; }
+function renderBldCard() {
+  const c = $('#bldCard'); if (!c) return; const b = bldOf(), f = b.f;
+  const parts = [f.date ? 'ביקור ' + heDate(f.date) : '', f.visitor || '', b.media.length ? b.media.length + ' תמונות' : ''].filter(Boolean);
+  c.innerHTML = `<span style="font-size:26px">🏢</span><span class="t">תיאור הבניין<br><span class="o">${parts.length ? esc(parts.join(' · ')) : 'חזית, לובי, גבולות הנכס ותיאור הסביבה'}</span></span><span class="badge">${f.date || b.media.length || f.desc ? 'מולא' : 'טרם מולא'}</span>`;
+}
+let bldCompass = false;
+function openBld() {
+  const b = bldOf(), f = b.f; if (!f.date) f.date = today(); if (!f.visitor && myName()) f.visitor = myName();
+  $('#listView').classList.add('hidden'); $('#topActs').classList.add('hidden'); const v = $('#bldView'); v.classList.remove('hidden');
+  const emps = empList(); if (f.visitor && !emps.includes(f.visitor)) emps.push(f.visitor);
+  const fld = fd => {
+    const val = esc(f[fd.k] || '');
+    if (fd.type === 'date') return `<label class="fld"><span>${fd.label}</span><input type="date" data-b="${fd.k}" value="${val}"></label>`;
+    if (fd.type === 'visitor') return `<label class="fld"><span>${fd.label}</span><select data-b="visitor"><option value="">בחירה</option>${emps.map(n => `<option${n === f.visitor ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+    if (fd.type === 'area') return `<label class="fld wide"><span>${fd.label}</span><textarea data-b="${fd.k}">${val}</textarea></label>`;
+    return `<label class="fld"><span>${fd.label}</span><input data-b="${fd.k}" data-dir="${fd.dir || ''}" value="${val}" autocomplete="off" placeholder="במה הנכס גובל מכיוון ${fd.dir}"></label>`;
+  };
+  const by = ks => BLD_FIELDS.filter(x => ks.includes(x.k)).map(fld).join('');
+  v.innerHTML = `<div class="fhead"><button class="btn" data-bact="back">חזרה לרשימה</button><h2>תיאור הבניין${state.project ? ' · ' + esc(state.project) : ''}</h2></div>
+    <div class="sec"><h3>פרטי הביקור</h3><div class="bgrid">${by(['date', 'visitor'])}</div></div>
+    <div class="sec"><h3>תמונות</h3><p class="hint">חזית, לובי, חדר מדרגות וכל מה שקשור לבניין. אפשר לכתוב הערה מתחת לכל תמונה.</p>
+      <div class="media" id="bmedia"></div>
+      <div class="btnrow"><button type="button" class="btn pri" style="flex:2" data-bact="cam">📷 צילום תמונה</button><button type="button" class="btn" style="flex:2" data-bact="gal">העלאה מהטלפון</button></div></div>
+    <div class="sec"><h3>תיאור</h3><div class="bgrid">${by(['desc', 'env'])}</div></div>
+    <div class="sec"><h3>גבולות הנכס</h3><p class="hint">אפשר להיעזר במצפן: מכוונים את הטאבלט לכיוון מסוים, וכשסוגרים את המצפן נפתח השדה של אותו כיוון.</p>
+      <div style="margin-bottom:12px"><button type="button" class="btn" data-bact="compass">🧭 מצפן</button></div><div class="bgrid">${by(['north', 'south', 'east', 'west'])}</div></div>
+    <div class="sec"><h3>הערות</h3><div class="bgrid">${by(['notes'])}</div></div>
+    <div class="exp"><b>ייצוא תיאור הבניין</b><span>קובץ ZIP עם דוח PDF ועם התמונות. תיאור הבניין נכלל גם ב"ייצוא הכל" של הפרויקט.</span>
+      <button class="btn pri big" data-bact="export">ייצוא: PDF + תמונות</button></div>`;
+  renderBMedia(); window.scrollTo(0, 0);
+}
+async function renderBMedia(focusId) {
+  const box = $('#bmedia'); if (!box) return; const b = bldOf();
+  const urls = await Promise.all(b.media.map(m => thumbUrl(m.id).catch(() => '')));
+  box.innerHTML = b.media.map((m, i) => `<div class="mcard"><div class="mthumb">${urls[i] ? `<img src="${urls[i]}" alt="תמונה ${i + 1}">` : '<span style="padding:10px;display:block;color:var(--muted)">הקובץ לא נמצא</span>'}<span class="tag">תמונה ${i + 1}</span><button type="button" data-bdel="${m.id}" aria-label="מחיקת תמונה ${i + 1}">×</button></div>
+    <textarea data-bcap="${m.id}" rows="2" placeholder="הערה על התמונה">${esc(m.caption || '')}</textarea></div>`).join('');
+  if (focusId) { const t = document.querySelector(`[data-bcap="${focusId}"]`); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
+}
+let bldPick = false;
+async function addBldMedia(files) {
+  const p = curProj(), b = bldOf(p); let ok = 0, last = null; toast('שומר…');
+  for (const file of files) {
+    if (/^video/.test(file.type || '')) continue;
+    try { let blob = file; try { blob = await shrink(file); } catch (e) { } const id = uid(); await photoPut({ id, unit: 'bld-' + p.id, blob }); b.media.push({ id, kind: 'img', caption: '' }); persist(); ok++; last = id; } catch (e) { }
+  }
+  renderBMedia(files.length === 1 ? last : null); renderBldCard();
+  toast(ok ? (ok > 1 ? `${ok} תמונות נשמרו` : 'נשמר. אפשר לכתוב הערה') : 'השמירה נכשלה');
+}
+function bldPdfUnit(p) {
+  const b = bldOf(p), f = b.f;
+  return { f: Object.assign({}, f, { date: f.date ? heDate(f.date) : '' }), media: b.media, beds: [] };
+}
+const BLD_PDF_SCHEMA = [
+  { id: 'b1', title: 'פרטי הביקור', fields: [{ k: 'date', label: 'תאריך הביקור', type: 'text' }, { k: 'visitor', label: 'שם המבקר', type: 'text' }] },
+  { id: 'b2', title: 'תיאור', fields: [{ k: 'desc', label: 'תיאור הבניין', type: 'text' }, { k: 'env', label: 'תיאור הסביבה', type: 'text' }] },
+  { id: 'b3', title: 'גבולות הנכס', fields: [{ k: 'north', label: 'צפון', type: 'text' }, { k: 'south', label: 'דרום', type: 'text' }, { k: 'east', label: 'מזרח', type: 'text' }, { k: 'west', label: 'מערב', type: 'text' }] },
+  { id: 'b4', title: 'הערות', fields: [{ k: 'notes', label: 'הערות', type: 'text' }] },
+];
+const bldHasData = p => { const b = p && p.bld; return !!(b && ((b.media || []).length || Object.values(b.f || {}).some(v => String(v || '').trim()))); };
+async function bldFiles(p, dir) {
+  const out = [], b = bldOf(p);
+  out.push({ name: `${dir}/תיאור הבניין.pdf`, data: concatParts(await unitPdf(bldPdfUnit(p), { schema: BLD_PDF_SCHEMA, title: 'תיאור הבניין', sub: [p.name, b.f.date ? heDate(b.f.date) : '', b.f.visitor].filter(Boolean).join('   |   ') })) });
+  let n = 0;
+  for (const m of b.media) { const o = await photoGet(m.id).catch(() => null); if (!o) continue; out.push({ name: `${dir}/תמונות/תמונה ${++n}${m.caption ? ' - ' + clean(m.caption) : ''}.jpg`, data: new Uint8Array(await o.blob.arrayBuffer()) }); }
+  return out;
+}
+$('#bldView').addEventListener('input', e => {
+  const t = e.target, b = bldOf();
+  if (t.dataset.b) { b.f[t.dataset.b] = t.value; persistSoon(); renderBldCard(); }
+  else if (t.dataset.bcap) { const m = b.media.find(x => x.id === t.dataset.bcap); if (m) { m.caption = t.value; persistSoon(); } }
+});
+$('#bldView').addEventListener('change', e => { const t = e.target; if (t.tagName === 'SELECT' && t.dataset.b) { bldOf().f[t.dataset.b] = t.value; persist(); } });
+$('#bldView').addEventListener('click', async e => {
+  const del = e.target.closest('[data-bdel]');
+  if (del) { if (!confirm('למחוק את התמונה?')) return; const b = bldOf(); b.media = b.media.filter(m => m.id !== del.dataset.bdel); persist(); try { await photoDel(del.dataset.bdel); } catch (er) { } renderBMedia(); renderBldCard(); return; }
+  const a = e.target.closest('[data-bact]'); if (!a) return; const act = a.dataset.bact;
+  if (act === 'back') { clearTimeout(saveT); persist(); renderList(); window.scrollTo(0, 0); }
+  else if (act === 'cam') { bldPick = true; $('#cam').click(); }
+  else if (act === 'gal') { bldPick = true; $('#gal').click(); }
+  else if (act === 'compass') { bldCompass = true; openCompass(); }
+  else if (act === 'export') {
+    clearTimeout(saveT); persist(); const p = curProj(); if (!bldHasData(p)) { toast('אין עדיין נתונים בתיאור הבניין'); return; }
+    toast('מכין את הקבצים…', 60000);
+    try { const root = baseName(); const files = await bldFiles(p, `${root} - תיאור הבניין`); if (await download(zipParts(files), `${root} - תיאור הבניין ${stamp()}.zip`, 'application/zip')) toast('הקובץ נשמר'); } catch (er) { toast('הייצוא נכשל'); }
+  }
+});
 function fieldHTML(fd) {
   const f = draft.f, v = f[fd.k] ?? '', wide = fd.wide ? ' wide' : '';
   switch (fd.type) {
@@ -918,7 +1023,7 @@ $('#formView').addEventListener('input', e => {
   else if (t.dataset.bed !== undefined) { draft.beds[+t.dataset.bed].name = t.value; dirty = true; }
 });
 $('#formView').addEventListener('change', e => { const t = e.target; if (t.tagName === 'SELECT' && t.dataset.k) { draft.f[t.dataset.k] = t.value; dirty = true; } });
-for (const sel of ['#cam', '#vcam', '#gal']) $(sel).addEventListener('change', e => { const f = Array.from(e.target.files || []); e.target.value = ''; addMedia(f); });
+for (const sel of ['#cam', '#vcam', '#gal']) $(sel).addEventListener('change', e => { const f = Array.from(e.target.files || []); e.target.value = ''; if (bldPick && !$('#bldView').classList.contains('hidden')) { bldPick = false; addBldMedia(f); return; } bldPick = false; addMedia(f); });
 
 // ---------- drawings and documents ----------
 $('#docInput').addEventListener('change', async e => {
@@ -1026,7 +1131,9 @@ async function openCompass() {
   clearTimeout(compassTimer);
   compassTimer = setTimeout(() => { if (heading == null) { $('#hd').firstChild.textContent = 'אין מצפן במכשיר הזה'; $('#hdDeg').textContent = 'במחשב זה צפוי. בטאבלט ובטלפון המצפן יעבוד.'; } }, 2500);
 }
-function closeCompass() { $('#compass').classList.add('hidden'); window.removeEventListener('deviceorientationabsolute', onOrient); window.removeEventListener('deviceorientation', onOrient); clearTimeout(compassTimer); }
+function closeCompass() {
+  if (bldCompass) { bldCompass = false; if (heading != null) { const card = ['צפון', 'מזרח', 'דרום', 'מערב'][Math.round(heading / 90) % 4]; const inp = document.querySelector(`#bldView [data-dir="${card}"]`); if (inp) { setTimeout(() => { inp.scrollIntoView({ block: 'center' }); inp.focus(); }, 50); toast(`הטאבלט מכוון ל${card}. כתוב במה הנכס גובל מכיוון זה`, 4000); } } }
+  $('#compass').classList.add('hidden'); window.removeEventListener('deviceorientationabsolute', onOrient); window.removeEventListener('deviceorientation', onOrient); clearTimeout(compassTimer); }
 $('#closeCompass').onclick = closeCompass;
 $('#compass').addEventListener('click', e => { if (e.target.id === 'compass') closeCompass(); });
 
@@ -1190,7 +1297,7 @@ function fieldRows(u, s) {
   }
   return rows;
 }
-async function unitPdf(u) {
+async function unitPdf(u, opt = {}) {
   const f = u.f, pages = [], W = PW - 2 * PM, R = PW - PM; let cv, g, y;
   let logoImg = null; try { logoImg = await loadImg(LOGO); } catch (e) { }
   const newPage = () => { cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, PW, PH); g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'top'; y = PM; pages.push(cv);
@@ -1230,9 +1337,9 @@ async function unitPdf(u) {
     y += 6;
   };
   newPage();
-  font(40, true); g.fillStyle = '#1F3864'; g.fillText('דוח ביקור בדירה', R, y); y += 58;
-  font(24); g.fillStyle = '#555'; g.fillText([state.project, unitTitle(u), heDate(f.date)].filter(Boolean).join('   |   '), R, y); y += 56;
-  for (const s of SCHEMA) {
+  font(40, true); g.fillStyle = '#1F3864'; g.fillText(opt.title || 'דוח ביקור בדירה', R, y); y += 58;
+  font(24); g.fillStyle = '#555'; g.fillText(opt.sub || [state.project, unitTitle(u), heDate(f.date)].filter(Boolean).join('   |   '), R, y); y += 56;
+  for (const s of (opt.schema || SCHEMA)) {
     const rows = fieldRows(u, s);
     if (s.id === 's-sum') { const ds = f.desc || autoDesc(f); heading('סיכום'); if (ds) para(ds); if (rows.length) table(rows); if (f.notes) { font(24, true); ensure(40); g.fillStyle = '#1F3864'; g.fillText('הערות', R, y); y += 38; para(f.notes); } continue; }
     if (rows.length) { heading(s.title); table(rows); }
@@ -1317,6 +1424,7 @@ async function exportUnits(list, single, what = { pdf: 1, xlsx: 1, media: 1 }) {
       if (what.xlsx && single) files.push({ name: `${dir}/${leaf(names[i])}.xlsx`, data: concatParts(xlsxFor([u])) });
     }
     if (what.xlsx && !single) files.push({ name: `${root}/${root} - כל הדירות.xlsx`, data: concatParts(xlsxFor(list)) });
+    if (!single && (what.pdf || what.media) && bldHasData(curProj())) { toast('מכין את תיאור הבניין…', 60000); for (const fl of await bldFiles(curProj(), `${root}/תיאור הבניין`)) if (what.pdf || !/\.pdf$/.test(fl.name)) files.push(fl); }
   } catch (e) { toast('הייצוא נכשל'); return; }
   if (what.media && !what.pdf && !what.xlsx && !nmedia) { toast('אין תמונות או סרטונים לייצוא'); return; }
   const kind = what.pdf && what.xlsx && what.media ? '' : what.media && !what.pdf && !what.xlsx ? ' - תמונות' : what.pdf && !what.xlsx && !what.media ? ' - דוחות PDF' : '';
@@ -1445,11 +1553,13 @@ $('#ocrOv').addEventListener('click', async e => {
 
 // ---------- backup ----------
 async function saveBackup() {
-  if (!state.units.length) { toast('אין נתונים לגיבוי'); return; }
+  if (!state.units.length && !state.projects.some(bldHasData)) { toast('אין נתונים לגיבוי'); return; }
   if (draft && dirty && confirm('יש בדירה הפתוחה שינויים שלא נשמרו. לשמור אותם לפני הגיבוי?')) commitDraft();
   clearTimeout(saveT); persist(); toast('מכין גיבוי…', 60000);
   const files = [{ name: 'data.json', data: enc.encode(JSON.stringify({ app: 'dmei-schirut', v: 1, saved: new Date().toISOString(), state })) }];
   let missing = 0;
+  const bm = []; for (const p of state.projects.concat(state.trashProjects || [])) for (const m of (p.bld && p.bld.media) || []) bm.push(m);
+  for (const m of bm) { const o = await photoGet(m.id).catch(() => null); if (o) files.push({ name: `media/${m.id}.jpg`, data: new Uint8Array(await o.blob.arrayBuffer()) }); else missing++; }
   for (const u of state.units) for (const m of u.media || []) {
     const o = await photoGet(m.id).catch(() => null);
     if (o) files.push({ name: `media/${m.id}.${extOf(m, o.blob)}`, data: new Uint8Array(await o.blob.arrayBuffer()) }); else missing++;
@@ -1483,9 +1593,13 @@ $('#restoreInput').addEventListener('change', async e => {
     const type = m.type || (m.kind === 'vid' ? 'video/mp4' : m.kind === 'doc' && m.ext === 'pdf' ? 'application/pdf' : 'image/jpeg');
     try { await photoPut({ id: m.id, unit: u.id, blob: new Blob([ent.raw.slice()], { type }) }); if (thumbs[m.id]) { URL.revokeObjectURL(thumbs[m.id]); delete thumbs[m.id]; } } catch (er) { miss++; }
   }
+  for (const p of inProj) for (const m of (p.bld && p.bld.media) || []) {
+    const key = Object.keys(z).find(k => k.startsWith('media/' + m.id + '.')); const ent = key && z[key];
+    if (!ent) { miss++; continue; } try { await photoPut({ id: m.id, unit: 'bld-' + p.id, blob: new Blob([ent.raw.slice()], { type: 'image/jpeg' }) }); } catch (er) { miss++; }
+  }
   trashUnits(others);
   state.units = state.units.filter(u => !ids.has(u.id)).concat(incoming);
-  for (const p of inProj) { const ex = state.projects.find(x => x.id === p.id); if (ex) ex.name = p.name; else state.projects.push({ id: p.id, name: p.name }); }
+  for (const p of inProj) { const ex = state.projects.find(x => x.id === p.id); if (ex) { ex.name = p.name; if (p.bld) ex.bld = p.bld; } else state.projects.push({ id: p.id, name: p.name, bld: p.bld }); }
   const firstLive = incoming.find(u => !u.deleted); state.cur = firstLive ? firstLive.pid : inProj[0].id;
   load(false); initProjects(); persist(); draft = null; renderList();
   toast(miss ? `הגיבוי נטען, אבל ${miss} קבצים חסרים בו` : `נטענו ${incoming.filter(u => !u.deleted).length} דירות מהגיבוי`, 4000);
@@ -1501,7 +1615,7 @@ document.addEventListener('click', async e => {
   if (prs) {
     const p = (state.trashProjects || []).find(x => x.id === prs.dataset.prestore); if (!p) return;
     state.trashProjects = state.trashProjects.filter(x => x.id !== p.id);
-    if (!state.projects.some(x => x.id === p.id)) state.projects.push({ id: p.id, name: p.name });
+    if (!state.projects.some(x => x.id === p.id)) state.projects.push({ id: p.id, name: p.name, bld: p.bld });
     const back = state.units.filter(u => u.delProj === p.id); back.forEach(u => { delete u.deleted; delete u.project; delete u.delProj; });
     const empty = state.projects.filter(x => x.id !== p.id && !x.name && !state.units.some(u => !u.deleted && u.pid === x.id));
     state.projects = state.projects.filter(x => !empty.includes(x));
@@ -1513,6 +1627,7 @@ document.addEventListener('click', async e => {
     const list = state.units.filter(u => u.delProj === p.id);
     if (!confirm(`למחוק לצמיתות את הפרויקט "${p.name || 'ללא שם'}" עם ${list.length} הדירות והתמונות שלו? אי אפשר לשחזר אחר כך.`)) return;
     for (const u of list) await purgeUnit(u);
+    for (const m of (p.bld && p.bld.media) || []) { try { await photoDel(m.id); } catch (er) { } }
     state.trashProjects = state.trashProjects.filter(x => x.id !== p.id); persist(); renderList(); toast('הפרויקט נמחק לצמיתות'); return;
   }
   const pg = e.target.closest('[data-purge]');
@@ -1534,6 +1649,7 @@ document.addEventListener('click', async e => {
   else if (act === 'restore') $('#restoreInput').click();
   else if (act === 'exportall') exportUnits(live(), false);
   else if (act === 'template') downloadTemplate();
+  else if (act === 'openbld') openBld();
   else if (act === 'newproj') {
     const name = prompt('שם הפרויקט החדש:', '');
     if (name === null) return;
@@ -1544,7 +1660,7 @@ document.addEventListener('click', async e => {
     const L = live(), nm = state.project || 'ללא שם';
     if (!confirm(`למחוק את הפרויקט "${nm}"${L.length ? ` עם ${L.length} הדירות שלו` : ''}?\nהדירות יעברו לסל המחזור, ואפשר לשחזר אותן משם במשך 30 יום.`)) return;
     trashUnits(L); L.forEach(u => { u.delProj = state.cur; });
-    const gone = curProj(); state.trashProjects = (state.trashProjects || []).concat({ id: gone.id, name: gone.name, deleted: new Date().toISOString() });
+    const gone = curProj(); state.trashProjects = (state.trashProjects || []).concat({ id: gone.id, name: gone.name, bld: gone.bld, deleted: new Date().toISOString() });
     state.projects = state.projects.filter(p => p.id !== state.cur);
     if (!state.projects.length) state.projects.push({ id: uid(), name: '' });
     setCur(state.projects[state.projects.length - 1].id); toast('הפרויקט נמחק והדירות שלו עברו לסל המחזור');
