@@ -688,9 +688,12 @@ function renderList() {
   }).join('') || `<p class="count">לא נמצאו דירות שמתאימות לחיפוש.</p>`;
 }
 function renderTrash() {
-  const t = $('#trash'), dead = state.units.filter(u => u.deleted);
-  if (!dead.length) { t.innerHTML = ''; return; }
-  t.innerHTML = `<div class="trash"><h3>סל המחזור (${dead.length})</h3><p class="note">דירות שנמחקו נשמרות כאן 30 יום עם התמונות שלהן, ואז נמחקות לצמיתות.</p>
+  const t = $('#trash'), tp = state.trashProjects || [], dead = state.units.filter(u => u.deleted && !u.delProj);
+  if (!dead.length && !tp.length) { t.innerHTML = ''; return; }
+  const dt = d => new Date(d).toLocaleDateString('he-IL');
+  t.innerHTML = `<div class="trash"><h3>סל המחזור (${tp.length + dead.length})</h3><p class="note">פרויקטים ודירות שנמחקו נשמרים כאן 30 יום עם התמונות שלהם, ואז נמחקים לצמיתות.</p>
+    ${tp.map(p => { const n = state.units.filter(u => u.delProj === p.id).length; return `<div class="trow"><span class="n">📁 פרויקט: ${esc(p.name || 'ללא שם')} (${n} דירות)<small>נמחק ב־${dt(p.deleted)}</small></span>
+      <button class="btn pri" data-prestore="${p.id}">שחזור הפרויקט</button><button class="btn danger" data-ppurge="${p.id}">מחיקה לצמיתות</button></div>`; }).join('')}
     ${dead.map(u => `<div class="trow"><span class="n">${esc(unitTitle(u))}${u.project ? ' · ' + esc(u.project) : ''}<small>נמחק ב־${new Date(u.deleted).toLocaleDateString('he-IL')}</small></span>
       <button class="btn pri" data-restore="${u.id}">שחזור</button><button class="btn danger" data-purge="${u.id}">מחיקה לצמיתות</button></div>`).join('')}</div>`;
 }
@@ -1493,7 +1496,25 @@ document.addEventListener('click', async e => {
   if (e.target.closest('#formView') || e.target.closest('#ocrOv')) return;
   const op = e.target.closest('[data-open]'); if (op) { openUnit(op.dataset.open); return; }
   const rs = e.target.closest('[data-restore]');
-  if (rs) { const u = state.units.find(x => x.id === rs.dataset.restore); if (u) { if (!state.projects.some(p => p.id === u.pid)) state.projects.push({ id: u.pid || (u.pid = uid()), name: u.project || 'פרויקט משוחזר' }); delete u.deleted; delete u.project; state.cur = u.pid; syncProj(); persist(); renderList(); toast('הדירה שוחזרה לפרויקט "' + (state.project || 'ללא שם') + '"'); } return; }
+  if (rs) { const u = state.units.find(x => x.id === rs.dataset.restore); if (u) { if (!state.projects.some(p => p.id === u.pid)) state.projects.push({ id: u.pid || (u.pid = uid()), name: u.project || 'פרויקט משוחזר' }); delete u.deleted; delete u.project; delete u.delProj; state.cur = u.pid; syncProj(); persist(); renderList(); toast('הדירה שוחזרה לפרויקט "' + (state.project || 'ללא שם') + '"'); } return; }
+  const prs = e.target.closest('[data-prestore]');
+  if (prs) {
+    const p = (state.trashProjects || []).find(x => x.id === prs.dataset.prestore); if (!p) return;
+    state.trashProjects = state.trashProjects.filter(x => x.id !== p.id);
+    if (!state.projects.some(x => x.id === p.id)) state.projects.push({ id: p.id, name: p.name });
+    const back = state.units.filter(u => u.delProj === p.id); back.forEach(u => { delete u.deleted; delete u.project; delete u.delProj; });
+    const empty = state.projects.filter(x => x.id !== p.id && !x.name && !state.units.some(u => !u.deleted && u.pid === x.id));
+    state.projects = state.projects.filter(x => !empty.includes(x));
+    setCur(p.id); toast(`הפרויקט "${p.name || 'ללא שם'}" שוחזר עם ${back.length} דירות`); return;
+  }
+  const ppg = e.target.closest('[data-ppurge]');
+  if (ppg) {
+    const p = (state.trashProjects || []).find(x => x.id === ppg.dataset.ppurge); if (!p) return;
+    const list = state.units.filter(u => u.delProj === p.id);
+    if (!confirm(`למחוק לצמיתות את הפרויקט "${p.name || 'ללא שם'}" עם ${list.length} הדירות והתמונות שלו? אי אפשר לשחזר אחר כך.`)) return;
+    for (const u of list) await purgeUnit(u);
+    state.trashProjects = state.trashProjects.filter(x => x.id !== p.id); persist(); renderList(); toast('הפרויקט נמחק לצמיתות'); return;
+  }
   const pg = e.target.closest('[data-purge]');
   if (pg) {
     const u = state.units.find(x => x.id === pg.dataset.purge); if (!u) return;
@@ -1522,7 +1543,8 @@ document.addEventListener('click', async e => {
   else if (act === 'delproj') {
     const L = live(), nm = state.project || 'ללא שם';
     if (!confirm(`למחוק את הפרויקט "${nm}"${L.length ? ` עם ${L.length} הדירות שלו` : ''}?\nהדירות יעברו לסל המחזור, ואפשר לשחזר אותן משם במשך 30 יום.`)) return;
-    trashUnits(L);
+    trashUnits(L); L.forEach(u => { u.delProj = state.cur; });
+    const gone = curProj(); state.trashProjects = (state.trashProjects || []).concat({ id: gone.id, name: gone.name, deleted: new Date().toISOString() });
     state.projects = state.projects.filter(p => p.id !== state.cur);
     if (!state.projects.length) state.projects.push({ id: uid(), name: '' });
     setCur(state.projects[state.projects.length - 1].id); toast('הפרויקט נמחק והדירות שלו עברו לסל המחזור');
@@ -1538,7 +1560,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { cle
 load(); initProjects();
 try { $('#brandLogo').src = LOGO; } catch (e) { }
 $('#proj').value = state.project || '';
-(async () => { const lim = Date.now() - 30 * 864e5; const old = state.units.filter(u => u.deleted && Date.parse(u.deleted) < lim); for (const u of old) await purgeUnit(u); if (old.length) persist(); renderList(); })();
+(async () => { const lim = Date.now() - 30 * 864e5; const old = state.units.filter(u => u.deleted && Date.parse(u.deleted) < lim); for (const u of old) await purgeUnit(u); const tp0 = (state.trashProjects || []).length; state.trashProjects = (state.trashProjects || []).filter(p => Date.parse(p.deleted) >= lim && state.units.some(u => u.delProj === p.id) || Date.parse(p.deleted) >= lim); if (old.length || tp0 !== state.trashProjects.length) persist(); renderList(); })();
 renderList();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
