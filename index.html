@@ -51,6 +51,10 @@ h2{font-size:21px;margin:6px 0 14px}
 .btn.pri{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
 .linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;padding:6px;font-size:15px}
 .foot{margin-top:18px;text-align:center;color:var(--muted);font-size:14px}
+.remind{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#FFF4D6;color:#5A3E00;border:1.5px solid #E8C15A;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-weight:600}
+.remind span{flex:1 1 220px}
+.remind .btn{flex:0 0 auto;min-height:44px;background:#5A3E00;color:#fff;border-color:#5A3E00}
+@media (prefers-color-scheme:dark){.remind{background:#3A2E10;color:#F3D88A;border-color:#7A6220}.remind .btn{background:#F3D88A;color:#2A2000;border-color:#F3D88A}}
 .toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:60;background:var(--text);color:var(--bg);padding:10px 18px;border-radius:10px;font-weight:600;max-width:90vw}
 </style>
 </head>
@@ -62,6 +66,7 @@ h2{font-size:21px;margin:6px 0 14px}
 <main>
   <div class="brand"><img id="brandLogo" alt="עטר לרון שמאות מקרקעין"></div>
 
+  <div class="remind hidden" id="remind"><span id="remindText"></span><button class="btn" id="remindBtn">הורדת גיבוי עכשיו</button></div>
   <section id="namesView" class="hidden">
     <h2>מי עובד עכשיו?</h2>
     <div class="names" id="names"></div>
@@ -85,7 +90,7 @@ h2{font-size:21px;margin:6px 0 14px}
       <div class="btnrow"><button class="btn pri" id="bkEmp">הורדת גיבוי</button><button class="btn" id="rsEmp">טעינת גיבוי</button></div>
     </div>
   </section>
-  <div class="foot">הנתונים נשמרים במכשיר הזה בלבד.</div>
+  <div class="foot">הנתונים נשמרים במכשיר הזה בלבד. <span id="persistNote"></span></div>
 </main>
 <input type="file" id="rsInput" accept=".zip,application/zip" class="hidden">
 <div class="toast hidden" id="toast" role="status"></div>
@@ -157,6 +162,20 @@ const pad = n => String(n).padStart(2, '0');
 function stampNow() { const d = new Date(); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}-${pad(d.getMinutes())}`; }
 const cleanName = s => String(s || '').replace(/[\\/:*?"<>|]/g, ' ').trim();
 
+// ---------- backup reminder ----------
+const LASTKEY = 'bikurim-lastbk', DAY = 864e5;
+function lastMap() { return readJSON(LASTKEY) || {}; }
+function markBackup(pfxs) { const m = lastMap(), now = new Date().toISOString(); pfxs.forEach(p => m[p] = now); try { localStorage.setItem(LASTKEY, JSON.stringify(m)); } catch (e) { } }
+function hasData(pfx) { const c = counts(pfx); return c.visits + c.units > 0 || !!(readJSON(pfx + RENT_KEY) || {}).projects?.some(p => p.bld && ((p.bld.media || []).length || Object.values(p.bld.f || {}).some(v => String(v || '').trim()))); }
+function ago(iso) { const d = Math.floor((Date.now() - Date.parse(iso)) / DAY); return d <= 1 ? 'אתמול' : `לפני ${d} ימים`; }
+function showRemind(pfxs, label, onClick) {
+  const r = $('#remind'), m = lastMap(), withData = pfxs.filter(hasData);
+  if (!withData.length) { r.classList.add('hidden'); return; }
+  const times = withData.map(p => m[p] ? Date.parse(m[p]) : 0), oldest = Math.min(...times);
+  if (Date.now() - oldest < DAY) { r.classList.add('hidden'); return; }
+  $('#remindText').textContent = oldest ? `הגיבוי האחרון${label} הורד ${ago(new Date(oldest).toISOString())}. כדאי להוריד גיבוי בסוף כל יום.` : `עדיין לא הורד גיבוי${label}. כדאי להוריד גיבוי בסוף כל יום.`;
+  $('#remindBtn').onclick = onClick; r.classList.remove('hidden');
+}
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function counts(pfx) {
   const r = readJSON(pfx + RENT_KEY), b = readJSON(pfx + BIKUR_KEY);
@@ -174,6 +193,7 @@ function show() {
   if (MODE === 'tablet' && !curName) {
     $('#title').textContent = 'ביקורים'; $('#backBtn').classList.add('hidden');
     $('#namesView').classList.remove('hidden'); $('#empView').classList.add('hidden');
+    showRemind(employees().map(pfxOf), ' של העובדים', () => $('#bkAll').click());
     $('#names').innerHTML = employees().map(n => { const c = counts(pfxOf(n)); const t = [c.visits ? c.visits + ' ביקורים' : '', c.units ? c.units + ' דירות' : ''].filter(Boolean).join(' · '); return `<button class="name" data-name="${n.replace(/"/g, '&quot;')}">${n}<small>${t || '&nbsp;'}</small></button>`; }).join('');
     return;
   }
@@ -185,6 +205,7 @@ function show() {
   $('#backBtn').classList.toggle('hidden', MODE !== 'tablet');
   $('#empTitle').textContent = MODE === 'tablet' ? `שלום ${curName}, מה עושים היום?` : 'מה עושים היום?';
   $('#bkTitle').textContent = MODE === 'tablet' ? `גיבוי של ${curName}` : 'גיבוי';
+  showRemind([pfx], MODE === 'tablet' ? ` של ${curName}` : '', () => $('#bkEmp').click());
   const c = counts(pfx);
   $('#cntBikur').textContent = c.visits ? `${c.visits} ביקורים שמורים` : 'ביקורים';
   $('#cntRent').textContent = c.units ? `${c.projs} פרויקטים · ${c.units} דירות` : 'סקר דירות לפי פרויקט';
@@ -228,6 +249,7 @@ async function makeBackup(list, label) {
   const name = `גיבוי ביקורים${label ? ' - ' + cleanName(label) : ''} ${stampNow()}.zip`;
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  markBackup(list.map(pfxOf)); show();
   toast('הגיבוי נשמר בתיקיית ההורדות', 4000);
 }
 async function writeProfile(pfx, prof, z) {
@@ -288,6 +310,8 @@ $('#rsEmp').addEventListener('click', () => { restoreTarget = 'emp'; $('#rsInput
 if (MODE === 'tablet' && curName && !employees().includes(curName)) curName = '';
 show();
 window.addEventListener('pageshow', show);
+// ask the browser to keep the data even when the device runs low on space
+(async () => { try { if (navigator.storage && navigator.storage.persist) { const ok = (await navigator.storage.persisted()) || (await navigator.storage.persist()); $('#persistNote').textContent = ok ? 'האחסון מוגן: הדפדפן לא ימחק את הנתונים מעצמו.' : ''; } } catch (e) { } })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 </script>
 </body>
